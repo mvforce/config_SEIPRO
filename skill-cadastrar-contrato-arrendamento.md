@@ -1,13 +1,14 @@
 # Cadastrar contrato no Sistema de Arrendamento a partir de um processo do SEI
 
-Use quando o usuário pedir para cadastrar, no Sistema de Arrendamento da ANTAQ, o contrato que chegou num processo do SEI (cessão de uso, arrendamento, passagem, transição, uso temporário), ou para registrar os efeitos de termo de apostilamento em instrumento já cadastrado. Após a confirmação e verificação do cadastro, prepare o despacho de registro e, crie-o diretamente no processo SEI por meio do agente SEI-Pro, sem exibir uma minuta antecipada; respeite apenas o cartão de autorização de escrita exigido pelo SEI-Pro. Para apostilamentos, siga a rotina específica abaixo: não crie outro contrato. O cadastro é feito pelo conector MCP "Arrendamento" (ferramentas `arrendamento_*`, via mcp_buscar_tools e mcp_chamar). Em mcp_chamar, o servidor é "Arrendamento".
-
-As ferramentas abaixo EXISTEM no conector; chame-as direto com mcp_chamar, sem procurar antes:
+Use quando o usuário pedir para cadastrar, no Sistema de Arrendamento da ANTAQ, o contrato que chegou num processo do SEI (cessão de uso, arrendamento, passagem, transição, uso temporário), ou para registrar aditivo, apostilamento, rescisão ou outro ato referente a um contrato. Para uma carga de processos, aplicar a triagem da seção 1 antes de cadastrar cada instrumento. Após a confirmação e verificação do cadastro, prepare o despacho de registro e crie-o diretamente no processo SEI por meio do agente SEI-Pro, sem exibir uma minuta antecipada; respeite apenas o cartão de autorização de escrita exigido pelo SEI-Pro. Para apostilamentos, siga a rotina específica abaixo: não crie outro contrato. Preferir o conector Arrendamento e o SEI Pro. Verificar o ambiente e o esquema das ferramentas disponíveis. Se o conector não responder, usar a interface oficial autenticada quando disponível, mantendo o mesmo escopo, as autorizações necessárias e os controles de acesso. Não usar outra rota para contornar restrições de leitura ou escrita.
 
 | tool | argumentos |
 |---|---|
 | arrendamento_sessao | (nenhum) |
-| arrendamento_buscar_contratos | numero_contrato, porto |
+| arrendamento_buscar_contratos | numero_contrato, porto, outorgada, pagina |
+| arrendamento_consultar_cnpj | cnpj da parte ou da instalação |
+| arrendamento_historico_contrato | id_contrato, abas, se disponível. Na ausência, consultar original e listar aditivos, processos e arquivos por versão |
+| arrendamento_criar_aditivo | id_contrato_pai, dados, confirmar |
 | arrendamento_listar_opcoes | tipo (portos, tipos-outorga...) |
 | arrendamento_consultar_campos | recurso ("contrato" ou o nome de uma aba) |
 | arrendamento_criar_contrato | dados (objeto), confirmar (false = prévia, true = grava) |
@@ -15,13 +16,23 @@ As ferramentas abaixo EXISTEM no conector; chame-as direto com mcp_chamar, sem p
 | arrendamento_consultar_contrato | id_contrato |
 | arrendamento_enviar_arquivo | id_contrato, caminho_arquivo (caminho devolvido por documento_baixar), confirmar; nome_arquivo e conteudo_base64 são preenchidos pela ponte SEI Pro na transferência remota |
 
-Se precisar do esquema de uma delas, use mcp_buscar_tools com UMA palavra só, o trecho do nome (ex.: busca "criar_contrato"). Não busque com várias palavras nem com "arrendamento": a busca devolve só as 10 primeiras que casam com qualquer palavra, e as de cadastro ficam de fora.
-
 ## 1. Ler o processo
+
+**Carga de processos.** Confirmar unidade, sigla e ID da pessoa. Percorrer todas as páginas de recebidos e gerados, eliminar NUPs repetidos e conferir a atribuição atual. Se a listagem trouxer atribuições nulas ou inconsistentes, consultar o Controle de Processos por responsável e conferir os NUPs com `sei_consultar_atribuicao`. Preservar a carga. Refazer a consulta antes de gravar se houver demora ou alteração simultânea. Tratar cada processo separadamente e seguir com os demais quando surgir uma pendência.
+
+**Acesso.** Conferir o nível de acesso por documento. Se o SEI Pro exigir consentimento, apresentar os riscos e aguardar manifestação expressa após o aviso. Agrupar os documentos necessários do mesmo lote no pedido. A autorização de leitura não permite divulgar o conteúdo. Não copiar dados pessoais, empresariais protegidos ou documentos restritos para um local de acesso mais amplo.
 
 1. Liste os documentos do processo (documentos_listar) e leia o ofício de encaminhamento, o contrato (com o log de assinaturas no fim) e o despacho de análise, se houver (documento_ler).
 2. Leia o contrato ATÉ O FIM. Cada leitura devolve um trecho (12.000 caracteres por padrão): peça `tamanho` 60000 ou continue com `inicio` até o texto acabar. O log de assinaturas fica nas últimas páginas e é dele que sai a data de assinatura.
-3. Se o contrato for imagem sem texto, diga que não conseguiu ler e pare. Não preencha de memória.
+3. Se o contrato for imagem, usar leitura visual ou OCR autorizado e conferir os dados no original. Se continuar ilegível, informar a pendência e suspender o que depender da leitura. Não preencher de memória.
+
+### 1.1 Conferir CNPJ, histórico e eventuais lacunas
+
+1. Identificar a contratada e a instalação no instrumento assinado. Conferir o cartão CNPJ, quando disponível, inclusive matriz, filial e razão social. Validar cada CNPJ completo, preservando zeros à esquerda. Consultar `arrendamento_consultar_cnpj` ou o preenchimento automático nos dois campos do formulário e aguardar o fim da busca. Um cartão ativo na Receita não comprova cadastro no sistema. Se não houver retorno, testar um CNPJ conhecido sem salvar, distinguir falha de conexão de ausência de correspondência e informar o número e a fonte da pendência. Se a razão social obrigatória continuar vazia ou divergir sem explicação documental, suspender a inclusão dependente. Não substituir pelo CNPJ da autoridade portuária, por outra filial ou por um dado fictício.
+2. Pesquisar todos os estados, inclusive encerrados. Combinar porto, número e suas variações de escrita, razão social e, quando possível, NUP ou SEI. Conferir o CNPJ nos detalhes. Uma empresa pode ter vários contratos. Para cada candidato, comparar objeto, área, datas, partes, processo e PDFs.
+3. Separar original, aditivos, apostilamentos e rescisões. Mapear ordinal, data da assinatura, início dos efeitos, número SEI, ID, versão, vínculo e arquivo de cada instrumento. A busca pode devolver o ID do original com dados de outra versão. Verificar o histórico e cada versão exata antes de alterar ou anexar. A versão 1 pode ser o original. Não deduzir o ordinal de um aditivo pelo número da versão.
+4. Se faltar o original ou um termo anterior, procurar no processo, nos relacionados, em protocolos anteriores, nos anexos do sistema e, como apoio, na base da GPO. Confirmar no documento assinado. Se a cadeia ficou demonstrada e o escopo permite, cadastrar os instrumentos faltantes em ordem e verificar cada gravação. Se faltar, por exemplo, o 1º termo aditivo, não lançar o 2º como se fosse o primeiro. Identificar a lacuna e avisar o usuário. Uma numeração sequencial de contratos autônomos não implica aditivos faltantes.
+5. Para aditivo, usar a função de aditivo e confirmar o vínculo exigido pelo sistema. Conferir na prévia os campos herdados e os efeitos acumulados das versões anteriores. Manter o histórico. Para apostilamento, aplicar a seção 7. Para rescisão, conferir o contrato atingido, a assinatura do termo, a data de eficácia, eventual desocupação e o motivo. Verificar a situação, os dados do encerramento, os anexos e as observações antes de registrar. Não lançar rescisão como aditivo. Se já estiver encerrado, não encerrar de novo nem alterar o prazo original para simular a rescisão.
 
 ## 2. Extrair os dados
 
@@ -31,19 +42,19 @@ Monte o objeto `dados` do contrato com estes campos. Valor que não está no pro
 |---|---|
 | cdContrato | número do contrato como está no título, sem a sigla da autoridade (ex.: 002/2026/00) |
 | noNomeInstrumento | padrão da GPO: "CONTRATO DE C.U.O. <número> - <autoridade>" para cessão de uso onerosa; para os demais, o nome do instrumento e o número |
-| noTipoOutorga | Arrendamento · Contrato de Passagem · Contrato de Transição · Contrato de Uso Temporário · Cessão de Uso Onerosa · Cessão de Uso Não Onerosa (outros: arrendamento_listar_opcoes tipo=tipos-outorga) |
+| noTipoOutorga | Arrendamento · Contrato de Passagem · Contrato de Transição · Contrato de Uso Temporário · Cessão de Uso Onerosa · Cessão de Uso Não Onerosa (outras modalidades conforme o catálogo, inclusive Regime de Direito Privado e Regime de Uso Público Continuado). Identificar o regime pelo instrumento e pelos antecedentes. A classe do processo no SEI, por si só, não determina a modalidade |
 | tpContrato | 1 operacional · 2 não operacional (área não afeta à operação portuária, como restaurante, escritório, canteiro de obras) |
 | stLicitacaoPrevia | 1 houve licitação · 2 não houve · 3 em apuração. Contrato que não cita edital nem licitação, ou que é transitório até uma licitação futura, é 2. Use 3 só quando o processo deixar dúvida real |
 | cdTrigrama | trigrama do porto (arrendamento_listar_opcoes tipo=portos; Itaqui = IQI, Santos = SSZ) |
 | nrCnpj, noFantasiaEmpresa | CNPJ e razão social da contratada (cessionária ou arrendatária), não da autoridade portuária |
-| nrcnpjInstalacao, noInstalacao | os mesmos da contratada, salvo se o contrato indicar outra instalação portuária |
+| nrcnpjInstalacao, noInstalacao | conferir se a instalação corresponde à própria contratada. Se houver indicação de outra pessoa ou estabelecimento, verificar o vínculo antes de preencher |
 | dtAssinatura | data de celebração. Se o contrato disser que vale a última assinatura eletrônica das partes, use a última assinatura de uma PARTE no log (testemunha e validador não são partes) |
 | dtOperacao | início da vigência (em geral a mesma da assinatura, salvo cláusula diferente) |
-| dtFimContrato | início da vigência + prazo |
+| dtFimContrato | usar o termo final expresso. Quando for preciso calculá-lo, aplicar o prazo à data de início comprovada e verificar se o resultado corresponde às cláusulas. Distinguir término antecipado de vencimento originalmente previsto |
 | nrPrazoContrato, nrPrazoContratoMeses, nrPrazoContratoDias | prazo em anos, meses e dias, como escrito (180 dias = 0, 0, 180) |
 | noRenovacao | "Possui" ou "Nao possui" cláusula de prorrogação, conforme a cláusula de prazo do CONTRATO |
 | dsExercida | "Sim" ou "Não" (prorrogação já exercida; contrato novo = "Não") |
-| stContrato | A publicar · B concessão portuária ou de acesso · C não publicar (processo público = A) |
+| stContrato | A publicar · B concessão portuária ou de acesso · C não publicar. Verificar o regime, o conteúdo e a regra de divulgação do instrumento e de seus anexos. O acesso ao processo, por si só, não define a ostensividade |
 | mmObjeto | o texto da cláusula do objeto, copiado |
 
 Nomes de pessoas chegam a você mascarados ([PESSOA_1], [CPF_2]) e vão mascarados também ao conector. Se um marcador desses cair num campo que será gravado (razão social de firma individual, texto do objeto), avise o usuário e pergunte o valor a gravar antes de enviar; não grave o marcador.
@@ -56,23 +67,23 @@ Datas no formato AAAA-MM-DD. Em dúvida sobre nomes ou obrigatórios: arrendamen
 
 ## 3. Conferir e gravar
 
-1. Chame arrendamento_sessao e diga ao usuário em qual ambiente está (produção ou homologação).
-2. Chame arrendamento_buscar_contratos com numero_contrato e porto. Se já existir, mostre e pare.
-3. Chame arrendamento_criar_contrato com `dados` e SEM confirmar. Mostre ao usuário, em tabela, o que será gravado e destaque cada valor que foi interpretação sua (data de assinatura, término calculado, tipo de contrato).
+1. Conferir a sessão por `arrendamento_sessao` ou pela interface oficial. Informar se o ambiente é produção ou homologação.
+2. Aplicar a seção 1.1. Se o instrumento já existir, interromper a criação, identificar o registro e conferir a completude, inclusive os anexos e o despacho. Preservar o que já foi feito. Não aproveitar o lote para revisar dados históricos alheios ao pedido. Se todas as providências cadastrais estiverem comprovadas e faltar somente o despacho, aplicar a seção 8 sem atribuir a si o cadastro preexistente.
+3. Para contrato novo, chamar `arrendamento_criar_contrato` com `dados` e sem confirmar. Para os demais atos, usar a operação própria. Se for utilizada a tela oficial, revisar os campos antes de salvar. Mostrar a prévia com as interpretações, sobretudo data de assinatura, término calculado, modalidade e publicidade.
 4. Só depois do "pode gravar" do usuário, repita com confirmar=true.
-5. Busque de novo pelo número para obter o idContratoArrendamento.
+5. Reconsultar o contrato e o histórico. Conferir a versão efetivamente criada, o CNPJ e o vínculo. Se a operação demorar ou a resposta for inconclusiva, verificar o resultado antes de repetir. Se a tela não mostrar ID interno, identificar por porto, número, CNPJ, versão e NUP. Nunca inventar um ID.
 
 ## 4. Abas (sempre prévia, depois confirmar=true)
 
-Com arrendamento_incluir_registro, id_contrato do passo anterior:
+Conferir as abas antes de qualquer inclusão. Utilizar `arrendamento_incluir_registro` com o ID da versão efetivamente atingida ou a aba equivalente da interface. Para contratos privados, observar também a seção 5.
 
 - recurso=aspectos-fisicos: {"vlAreaTotal": área em m²}.
-- recurso=contratos-processos: {"nrProcesso": número do processo SEI (11111.111111/1111-11), "dsAtoAntaq": "Acórdão" ou "Resolução", "nrAto": "SEI nº <número SEI do contrato>", "dtAto": data do ato}. Sem acórdão nem resolução, a GPO usa "Acórdão" e, em dtAto, a data em que o contrato foi protocolado no SEI (está no Recibo Eletrônico de Protocolo ou na data do documento na árvore). Nunca a data de hoje. Confirme com o usuário.
+- recurso=contratos-processos: {"nrProcesso": número do processo SEI (11111.111111/1111-11), "dsAtoAntaq": "Acórdão" ou "Resolução", "nrAto": "SEI nº <número SEI do contrato>", "dtAto": data do ato}. Sem acórdão ou resolução, se o sistema exigir uma das duas opções, explicitar a convenção da unidade e confirmar seu uso com o usuário. Nessa hipótese, usar "Acórdão" somente como categoria cadastral, identificar a peça pelo SEI e usar a data de protocolo comprovada pelo recibo. A categoria não comprova deliberação. Distinguir a data do ato, da assinatura, do protocolo e do lançamento. Não repetir automaticamente a data de inclusão observada em registros antigos.
 - recurso=observacoes: {"noResponsavel": unidade do usuário, "dtObservacao": hoje, "dsObservacao": resumo em 2 a 4 frases com finalidade, valor mensal, valor global e valor da garantia (os três, quando o contrato trouxer), condições de prazo e o resultado do despacho de análise}.
 - Só se o contrato trouxer: investimentos-previstos, bens, perfis-carga-passageiros, tipos-servicos-contrato (campos em arrendamento_consultar_campos).
 - **Coordenadas:** seguir exclusivamente a rotina 4.1, aplicável apenas a contratos de transição, arrendamento e uso temporário.
 
-### 4.1 Coordenadas da área — somente transição, arrendamento e uso temporário
+### 4.1 Coordenadas da área - somente transição, arrendamento e uso temporário
 
 1. **Verificação obrigatória em todos os casos das três modalidades:** antes de finalizar qualquer cadastro, executar a pesquisa e análise da documentação georreferenciada quando `noTipoOutorga` corresponder a **Contrato de Transição**, **Arrendamento** ou **Contrato de Uso Temporário**. Para cessão de uso (onerosa ou não), contrato de passagem e outras modalidades, **não procurar nem cadastrar coordenadas por esta rotina**, salvo solicitação específica do usuário.
 2. Procure no processo SEI o memorial descritivo, planta georreferenciada, contrato e anexos, inclusive documentos com coordenadas ou arquivos KML/KMZ. Leia os documentos disponíveis com as ferramentas efetivamente existentes no SEI-Pro. Não presuma que o agente consiga interpretar KML/KMZ: verifique o suporte real e, se indisponível, relate a limitação sem fabricar vértices.
@@ -85,20 +96,22 @@ Com arrendamento_incluir_registro, id_contrato do passo anterior:
 
 ## 5. Anexar o contrato
 
-Depois das abas, anexe o PDF do contrato assinado:
+Antes do envio, verificar o nível de acesso e a publicação automática de anexos. Em instrumentos de exploração em regime de direito privado sob sigilo empresarial, adotar a opção **Não Publicar** e, se a rotina de publicação puder expor o PDF, mantê-lo no SEI sem anexá-lo ao Arrendamento. Explicar a providência no despacho, com base no fluxo confirmado para o caso. Não pressupor que a marcação do contrato proteja os anexos. Se persistir dúvida sobre a divulgação, suspender apenas o envio e registrá-la.
+
+Quando permitido, anexar o PDF do instrumento assinado à versão correta, verificando antes se já existe sob outro nome.
 
 1. Leia o instrumento e defina um nome legível com base nos dados comprovados: tipo do instrumento, número e, quando útil, porto ou contratada. Não invente dados nem inclua CPF, informação sigilosa ou detalhes pessoais desnecessários. Use hífen no lugar de barras do número. Exemplo fictício: `Contrato de Cessão de Uso 002-2026 - Porto de Exemplo.pdf`.
 2. Chame `documento_baixar` com `documento` (número SEI) e `nome_arquivo` (nome legível escolhido). A ferramenta preserva a extensão original, acrescenta o número SEI e mostra o destino no cartão de aprovação. Use o `nome_arquivo` e o `caminho` efetivamente devolvidos, sem reconstruí-los. Se a ferramenta não aceitar nome_arquivo, informe que a versão instalada precisa ser atualizada; não afirme que renomeou.
 3. Chame `arrendamento_enviar_arquivo` com `id_contrato`, `caminho_arquivo` exatamente como devolvido e `confirmar=false`. No SEI Pro atualizado, usando o conector HTTPS público autenticado da casa7 ou o túnel localhost, a ponte transfere o conteúdo diretamente do SEI ao MCP e conserva o nome aprovado. Não coloque base64 nem conteúdo binário nos argumentos da IA. Não presuma que o servidor consiga ler o disco do Windows.
 4. Mostre o destino, o nome e o tamanho da prévia. Com o "pode anexar", repita com `confirmar=true`, preservando o documento e o nome aprovados. Os cartões do SEI Pro continuam aplicáveis.
 5. Consulte a lista de anexos e confirme o nome legível efetivo e o vínculo ao contrato correto. Se o documento tiver mudado desde o download, baixe novamente e obtenha nova aprovação.
-Anexe só o contrato (documento externo). documento_baixar não baixa documento criado no editor do SEI (despacho, ofício interno) nem sigiloso: se recusar, diga qual documento ficou sem anexo e siga. O mesmo nome de arquivo não pode ser anexado duas vezes ao mesmo contrato.
+Anexar somente o instrumento pertinente (documento externo). documento_baixar não baixa documento criado no editor do SEI (despacho, ofício interno) nem sigiloso: se recusar, diga qual documento ficou sem anexo e siga. O mesmo nome de arquivo não pode ser anexado duas vezes ao mesmo contrato.
 
 ## 6. Fechar
 
-Consulte arrendamento_consultar_contrato e relate: id, situação, abas gravadas, anexo e o que ficou pendente.
+Reconsultar o registro. Relatar por NUP o instrumento, CNPJ, versão, ID quando visível, situação, vínculos, anexos, despacho e pendências. Distinguir cadastro anterior, inclusão confirmada, complemento, etapa pendente e documento não anexado por restrição de acesso. Contar os processos sem duplicar os instrumentos que aparecem em mais de um deles.
 
-## 7. Rotina específica — incluir Termo de Apostilamento em contrato existente
+## 7. Rotina específica - incluir Termo de Apostilamento em contrato existente
 
 **Condição de acionamento.** Use esta rotina quando o pedido envolver apostilamento. Ela não substitui o fluxo de criação para contratos novos. Um apostilamento pode retificar dados, registrar informações ou produzir outros efeitos definidos no próprio instrumento; não assuma que todo apostilamento altera CNPJ ou que produz efeitos sobre todos os instrumentos relacionados.
 
@@ -144,7 +157,7 @@ Consulte arrendamento_consultar_contrato e relate: id, situação, abas gravadas
 3. Informe, de modo explícito, o que foi **apenas analisado**, o que teve **prévia**, o que foi **gravado e verificado**, e as etapas **não executadas ou pendentes**, inclusive insuficiência de permissão ou inexistência de ferramenta de edição, renomeação ou exclusão.
 4. Nenhuma autorização para atualizar um campo ou anexar um PDF abrange automaticamente modificar outro registro, excluir arquivo ou executar nova operação de gravação.
 
-## 8. Despacho de registro após o cadastro — criação no SEI-Pro
+## 8. Despacho de registro após o cadastro - criação no SEI-Pro
 
 **Aplica-se a contratos novos, termos aditivos, retificações, apostilamentos e outros instrumentos efetivamente registrados ou atualizados.** Esta etapa integra o fluxo: após a verificação do cadastro no sistema Arrendamento, não encerre a atividade sem criar diretamente o despacho no SEI pela ferramenta de criação de documento interno do SEI-Pro, respeitada a aprovação operacional do próprio agente. A mera prévia de gravação não autoriza afirmar que o cadastro ocorreu.
 
