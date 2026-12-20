@@ -1,0 +1,4 @@
+interface:
+  display_name: "Triagem da caixa da GPO"
+  short_description: "Triar a caixa e acompanhar os cadastros das regionais"
+  default_prompt: "Use $triagem-gpo para triar a caixa da GPO e acompanhar os instrumentos das regionais até o cadastro no V2 e a conclusão na unidade."
